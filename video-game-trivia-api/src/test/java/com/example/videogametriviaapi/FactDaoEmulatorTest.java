@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.cloud.firestore.Firestore;
 import com.google.cloud.firestore.FirestoreOptions;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -98,6 +99,31 @@ class FactDaoEmulatorTest {
         assertThat(dao.delete(created.id())).isTrue();
         assertThat(dao.find(created.id())).isEmpty();
         assertThat(dao.delete(created.id())).isFalse();
+    }
+
+    @Test
+    void listReturnsEverythingNewestFirst() throws InterruptedException {
+        Fact first = add("First fact", "rpg");
+        Thread.sleep(5);
+        Fact second = add("Second fact", "shooter");
+        Thread.sleep(5);
+        Fact third = add("Third fact", "rpg");
+
+        assertThat(dao.list()).containsExactly(third, second, first);
+    }
+
+    @Test
+    void listByCategoryFiltersAndIgnoresCase() {
+        Fact rpg = add("RPG fact", "rpg");
+        add("Shooter fact", "shooter");
+
+        assertThat(dao.list("RPG")).containsExactly(rpg);
+        assertThat(dao.list("strategy")).isEmpty();
+    }
+
+    @Test
+    void listIsEmptyWhenThereAreNoFacts() {
+        assertThat(dao.list()).isEmpty();
     }
 
     @Test

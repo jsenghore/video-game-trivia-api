@@ -15,6 +15,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
@@ -70,6 +71,47 @@ class FactControllerTest {
         when(dao.random("nothing")).thenReturn(Optional.empty());
 
         mvc.perform(get("/trivia/facts/random/nothing")).andExpect(status().isNotFound());
+    }
+
+    // ---------- GET list ----------
+
+    @Test
+    void listReturnsEverything() throws Exception {
+        when(dao.list()).thenReturn(List.of(TETRIS));
+
+        mvc.perform(get("/trivia/facts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value("abc123"));
+    }
+
+    @Test
+    void listCanFilterByCategory() throws Exception {
+        when(dao.list("puzzle")).thenReturn(List.of(TETRIS));
+
+        mvc.perform(get("/trivia/facts").param("category", "puzzle"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].category").value("puzzle"));
+
+        verify(dao).list("puzzle");
+    }
+
+    @Test
+    void listTreatsABlankCategoryAsNoFilter() throws Exception {
+        when(dao.list()).thenReturn(List.of());
+
+        mvc.perform(get("/trivia/facts").param("category", "")).andExpect(status().isOk());
+
+        verify(dao).list();
+    }
+
+    @Test
+    void listReturnsAnEmptyListWhenThereIsNothing() throws Exception {
+        when(dao.list()).thenReturn(List.of());
+
+        mvc.perform(get("/trivia/facts"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
     }
 
     // ---------- GET by id ----------

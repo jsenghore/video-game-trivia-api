@@ -30,6 +30,12 @@ public class QuestionController {
         this.dao = dao;
     }
 
+    /** All questions, newest first. Optional ?category=rpg to show only one category. */
+    @GetMapping
+    public List<Question> list(@RequestParam(required = false) String category) {
+        return category == null || category.isBlank() ? dao.list() : dao.list(category);
+    }
+
     /** A quiz of random questions. Optional ?count=N (default 5, at most 20). Empty list if there are none. */
     @GetMapping("/quiz")
     public List<Question> quiz(@RequestParam(defaultValue = "5") int count) {

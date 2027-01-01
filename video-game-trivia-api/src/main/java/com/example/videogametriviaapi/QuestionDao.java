@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -32,6 +33,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class QuestionDao {
+
+    private static final int MAX_LIST_SIZE = 1000;
 
     private static final String COLLECTION = "triviaQuestions";
 
@@ -63,6 +66,26 @@ public class QuestionDao {
         await(ref.set(data));
 
         return new Question(ref.getId(), text, answer, category, now);
+    }
+
+    /** All questions, newest first (at most {@value #MAX_LIST_SIZE}). */
+    public List<Question> list() {
+        return listFrom(questions);
+    }
+
+    public List<Question> list(String category) {
+        return listFrom(questions.whereEqualTo("category", normalize(category)));
+    }
+
+    /**
+     * Sorting happens here rather than in the database query, because filtering by category
+     * and sorting by date together would need a custom Firestore index.
+     */
+    private List<Question> listFrom(Query query) {
+        return await(query.limit(MAX_LIST_SIZE).get()).getDocuments().stream()
+                .map(QuestionDao::toQuestion)
+                .sorted(Comparator.comparing(Question::creationDate, Comparator.nullsLast(Comparator.<Instant>reverseOrder())))
+                .toList();
     }
 
     public Optional<Question> find(String id) {

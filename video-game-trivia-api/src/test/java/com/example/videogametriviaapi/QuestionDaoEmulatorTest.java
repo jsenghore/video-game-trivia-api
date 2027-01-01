@@ -110,6 +110,31 @@ class QuestionDaoEmulatorTest {
     }
 
     @Test
+    void listReturnsEverythingNewestFirst() throws InterruptedException {
+        Question first = add("First?", "A", "rpg");
+        Thread.sleep(5);
+        Question second = add("Second?", "A", "shooter");
+        Thread.sleep(5);
+        Question third = add("Third?", "A", "rpg");
+
+        assertThat(dao.list()).containsExactly(third, second, first);
+    }
+
+    @Test
+    void listByCategoryFiltersAndIgnoresCase() {
+        Question rpg = add("RPG question?", "A", "rpg");
+        add("Shooter question?", "A", "shooter");
+
+        assertThat(dao.list("RPG")).containsExactly(rpg);
+        assertThat(dao.list("strategy")).isEmpty();
+    }
+
+    @Test
+    void listIsEmptyWhenThereAreNoQuestions() {
+        assertThat(dao.list()).isEmpty();
+    }
+
+    @Test
     void quizIsEmptyWhenThereAreNoQuestions() {
         assertThat(dao.randomQuiz(5)).isEmpty();
         assertThat(dao.randomQuiz("rpg", 5)).isEmpty();

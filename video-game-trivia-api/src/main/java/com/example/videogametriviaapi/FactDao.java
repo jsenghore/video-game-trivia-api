@@ -10,6 +10,7 @@ import com.google.cloud.firestore.Query;
 import com.google.cloud.firestore.QueryDocumentSnapshot;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class FactDao {
+
+    private static final int MAX_LIST_SIZE = 1000;
 
     private static final String COLLECTION = "triviaFacts";
 
@@ -56,6 +59,26 @@ public class FactDao {
         await(ref.set(data));
 
         return new Fact(ref.getId(), text, category, now);
+    }
+
+    /** All facts, newest first (at most {@value #MAX_LIST_SIZE}). */
+    public List<Fact> list() {
+        return listFrom(facts);
+    }
+
+    public List<Fact> list(String category) {
+        return listFrom(facts.whereEqualTo("category", normalize(category)));
+    }
+
+    /**
+     * Sorting happens here rather than in the database query, because filtering by category
+     * and sorting by date together would need a custom Firestore index.
+     */
+    private List<Fact> listFrom(Query query) {
+        return await(query.limit(MAX_LIST_SIZE).get()).getDocuments().stream()
+                .map(FactDao::toFact)
+                .sorted(Comparator.comparing(Fact::creationDate, Comparator.nullsLast(Comparator.<Instant>reverseOrder())))
+                .toList();
     }
 
     public Optional<Fact> find(String id) {

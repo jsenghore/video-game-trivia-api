@@ -115,6 +115,47 @@ class QuestionControllerTest {
                 .andExpect(jsonPath("$.length()").value(0));
     }
 
+    // ---------- GET list ----------
+
+    @Test
+    void listReturnsEverything() throws Exception {
+        when(dao.list()).thenReturn(List.of(TETRIS));
+
+        mvc.perform(get("/trivia/questions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value("q1"));
+    }
+
+    @Test
+    void listCanFilterByCategory() throws Exception {
+        when(dao.list("puzzle")).thenReturn(List.of(TETRIS));
+
+        mvc.perform(get("/trivia/questions").param("category", "puzzle"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].category").value("puzzle"));
+
+        verify(dao).list("puzzle");
+    }
+
+    @Test
+    void listTreatsABlankCategoryAsNoFilter() throws Exception {
+        when(dao.list()).thenReturn(List.of());
+
+        mvc.perform(get("/trivia/questions").param("category", "")).andExpect(status().isOk());
+
+        verify(dao).list();
+    }
+
+    @Test
+    void listReturnsAnEmptyListWhenThereIsNothing() throws Exception {
+        when(dao.list()).thenReturn(List.of());
+
+        mvc.perform(get("/trivia/questions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+    }
+
     // ---------- GET by id ----------
 
     @Test

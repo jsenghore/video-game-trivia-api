@@ -1,0 +1,25 @@
+# Build output
+.gradle/
+build/
+out/
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+bin/
+
+# Secrets: never commit these
+.env
+.env.*
+*-firebase-adminsdk-*.json
+serviceAccount*.json
+service-account*.json
+firebase-key*.json
+*.pem
+
+# Firebase emulator
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+.firebase/

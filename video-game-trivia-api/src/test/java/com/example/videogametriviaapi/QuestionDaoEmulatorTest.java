@@ -24,6 +24,8 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 @EnabledIfEnvironmentVariable(named = "FIRESTORE_EMULATOR_HOST", matches = ".+")
 class QuestionDaoEmulatorTest {
 
+    private static final List<String> WRONG = List.of("Wrong 1", "Wrong 2", "Wrong 3");
+
     private static Firestore firestore;
 
     private QuestionDao dao;
@@ -49,8 +51,14 @@ class QuestionDaoEmulatorTest {
         dao = new QuestionDao(firestore, "questions-test-" + UUID.randomUUID());
     }
 
+    /** Adds a multiple-choice question (with three wrong answers). */
     private Question add(String question, String answer, String category) {
-        return dao.add(new QuestionRequest(question, answer, category));
+        return dao.add(new QuestionRequest(question, answer, category, WRONG));
+    }
+
+    /** Adds a question without wrong answers. */
+    private Question addPlain(String question, String answer, String category) {
+        return dao.add(new QuestionRequest(question, answer, category, null));
     }
 
     private static Set<String> ids(List<Question> questions) {
@@ -59,15 +67,25 @@ class QuestionDaoEmulatorTest {
 
     @Test
     void addStoresTheQuestionAndFindReturnsIt() {
-        Question created = add("  Who created Tetris?  ", " Alexey Pajitnov ", "  Puzzle ");
+        Question created = dao.add(new QuestionRequest(
+                "  Who created Tetris?  ", " Alexey Pajitnov ", "  Puzzle ", List.of(" A ", "B", "C ")));
 
         assertThat(created.id()).isNotBlank();
         assertThat(created.question()).isEqualTo("Who created Tetris?");
         assertThat(created.correctAnswer()).isEqualTo("Alexey Pajitnov");
+        assertThat(created.wrongAnswers()).containsExactly("A", "B", "C");
         assertThat(created.category()).isEqualTo("puzzle");
         assertThat(created.creationDate()).isNotNull();
 
         assertThat(dao.find(created.id())).contains(created);
+    }
+
+    @Test
+    void addWithoutWrongAnswersStoresNone() {
+        Question created = addPlain("Who?", "Me", "rpg");
+
+        assertThat(created.wrongAnswers()).isEmpty();
+        assertThat(dao.find(created.id()).orElseThrow().wrongAnswers()).isEmpty();
     }
 
     @Test
@@ -85,19 +103,53 @@ class QuestionDaoEmulatorTest {
         Question created = add("Old question?", "Old answer", "rpg");
 
         Optional<Question> updated = dao.update(created.id(),
-                new QuestionRequest("New question?", "New answer", "Strategy"));
+                new QuestionRequest("New question?", "New answer", "Strategy", List.of("X", "Y", "Z")));
 
         assertThat(updated).isPresent();
         assertThat(updated.get().question()).isEqualTo("New question?");
         assertThat(updated.get().correctAnswer()).isEqualTo("New answer");
+        assertThat(updated.get().wrongAnswers()).containsExactly("X", "Y", "Z");
         assertThat(updated.get().category()).isEqualTo("strategy");
         assertThat(updated.get().creationDate()).isEqualTo(created.creationDate());
         assertThat(dao.find(created.id())).isEqualTo(updated);
     }
 
     @Test
+    void updateWithoutWrongAnswersKeepsTheExistingOnes() {
+        Question created = add("Question?", "Answer", "rpg");
+
+        Optional<Question> updated = dao.update(created.id(),
+                new QuestionRequest("Reworded question?", "Answer", "rpg", null));
+
+        assertThat(updated.orElseThrow().wrongAnswers()).isEqualTo(WRONG);
+        assertThat(dao.find(created.id()).orElseThrow().wrongAnswers()).isEqualTo(WRONG);
+    }
+
+    @Test
+    void updateWithAnEmptyListClearsTheWrongAnswers() {
+        Question created = add("Question?", "Answer", "rpg");
+
+        Optional<Question> updated = dao.update(created.id(),
+                new QuestionRequest("Question?", "Answer", "rpg", List.of()));
+
+        assertThat(updated.orElseThrow().wrongAnswers()).isEmpty();
+        assertThat(dao.find(created.id()).orElseThrow().wrongAnswers()).isEmpty();
+        assertThat(dao.randomQuiz(5)).isEmpty();
+    }
+
+    @Test
+    void updateCanAddWrongAnswersToAPlainQuestion() {
+        Question created = addPlain("Question?", "Answer", "rpg");
+        assertThat(dao.randomQuiz(5)).isEmpty();
+
+        dao.update(created.id(), new QuestionRequest("Question?", "Answer", "rpg", WRONG));
+
+        assertThat(ids(dao.randomQuiz(5))).containsExactly(created.id());
+    }
+
+    @Test
     void updateReturnsEmptyForAnUnknownId() {
-        assertThat(dao.update("doesNotExist", new QuestionRequest("Q?", "A", "rpg"))).isEmpty();
+        assertThat(dao.update("doesNotExist", new QuestionRequest("Q?", "A", "rpg", null))).isEmpty();
     }
 
     @Test
@@ -113,10 +165,11 @@ class QuestionDaoEmulatorTest {
     void listReturnsEverythingNewestFirst() throws InterruptedException {
         Question first = add("First?", "A", "rpg");
         Thread.sleep(5);
-        Question second = add("Second?", "A", "shooter");
+        Question second = addPlain("Second?", "A", "shooter");
         Thread.sleep(5);
         Question third = add("Third?", "A", "rpg");
 
+        // The list shows all questions, with or without wrong answers.
         assertThat(dao.list()).containsExactly(third, second, first);
     }
 
@@ -138,6 +191,18 @@ class QuestionDaoEmulatorTest {
     void quizIsEmptyWhenThereAreNoQuestions() {
         assertThat(dao.randomQuiz(5)).isEmpty();
         assertThat(dao.randomQuiz("rpg", 5)).isEmpty();
+    }
+
+    @Test
+    void quizSkipsQuestionsWithoutWrongAnswers() {
+        Set<String> multipleChoice = new HashSet<>();
+        multipleChoice.add(add("With choices 1?", "A", "rpg").id());
+        multipleChoice.add(add("With choices 2?", "A", "rpg").id());
+        addPlain("Plain 1?", "A", "rpg");
+        addPlain("Plain 2?", "A", "rpg");
+
+        assertThat(ids(dao.randomQuiz(10))).isEqualTo(multipleChoice);
+        assertThat(ids(dao.randomQuiz("rpg", 10))).isEqualTo(multipleChoice);
     }
 
     @Test

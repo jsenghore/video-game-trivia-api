@@ -3,7 +3,7 @@
 A small REST API for storing video game trivia facts in Google Firebase's Cloud Firestore.
 Built with Java 25, Spring Boot 4 and the Firestore client library.
 
-**Status: Milestones 1 and 2 (facts and questions).** The weekly auto-posting and wrong answers for questions come later.
+**Status: facts, questions and multiple-choice quizzes.** A simple API key and the weekly auto-posting come later.
 
 ## What you need
 
@@ -74,32 +74,78 @@ Notes:
 - Missing IDs return 404 instead of silently succeeding, and empty results return 404 instead of a server error.
 - New: `GET /trivia/facts/{id}`, `GET /trivia/questions/{id}`, and list endpoints `GET /trivia/facts` and `GET /trivia/questions` (with optional `?category=`).
 - Questions: `PUT` now also updates the category, and the quiz accepts an optional `?count=`.
+- Questions can have 3 wrong answers, and the quiz returns them shuffled with the correct answer as `choices`.
 
 ## Questions API
 
 Base path: `/trivia/questions`. A question looks like this:
 
 ```json
-{ "id": "Vq3n7XyZk2...", "question": "Who created Tetris?", "correctAnswer": "Alexey Pajitnov", "category": "puzzle", "creationDate": "2026-01-01T12:00:00Z" }
+{
+  "id": "Vq3n7XyZk2...",
+  "question": "Who created Tetris?",
+  "correctAnswer": "Alexey Pajitnov",
+  "wrongAnswers": ["Shigeru Miyamoto", "Toru Iwatani", "Tomohiro Nishikado"],
+  "category": "puzzle",
+  "creationDate": "2026-01-01T12:00:00Z"
+}
 ```
 
 | Method & path | What it does | Success | Errors |
 |---|---|---|---|
 | `GET /trivia/questions` | All questions, newest first. Optional `?category=rpg` to show one category | 200 + list (empty if none) | |
-| `GET /trivia/questions/quiz` | A quiz of random, different questions. Optional `?count=N` (default 5, at most 20) | 200 + list of questions (an empty list if there are none) | 400 if `count` isn't a number |
+| `GET /trivia/questions/quiz` | A multiple-choice quiz of random, different questions. Optional `?count=N` (default 5, at most 20) | 200 + list of quiz questions (empty if none) | 400 if `count` isn't a number |
 | `GET /trivia/questions/quiz/{category}` | The same, limited to one category | 200 + list | 400 |
 | `GET /trivia/questions/{id}` | One question by ID | 200 + question | 404 |
-| `POST /trivia/questions` | Add a question. Body: `{"question": "...", "correctAnswer": "...", "category": "..."}` | 201 + new question (ID included) and a `Location` header | 400 if a field is blank or too long |
-| `PUT /trivia/questions/{id}` | Change a question's text, answer and category (same body as POST) | 200 + updated question | 400, 404 |
+| `POST /trivia/questions` | Add a question. Body: `{"question": "...", "correctAnswer": "...", "category": "...", "wrongAnswers": ["...", "...", "..."]}` | 201 + new question (ID included) and a `Location` header | 400 |
+| `PUT /trivia/questions/{id}` | Change a question (same body as POST) | 200 + updated question | 400, 404 |
 | `DELETE /trivia/questions/{id}` | Delete a question | 204 | 404 |
 
-Notes:
+### Wrong answers
+
+- `wrongAnswers` is **optional**, but when you give it, it must hold **exactly 3** answers. They must be different from each other and from the correct answer (ignoring capital letters), and none can be blank. An empty list `[]` is allowed and means "no wrong answers".
+- **Adding** a question without `wrongAnswers` stores it with none.
+- **Updating** a question without `wrongAnswers` **keeps the ones it has**. Send `[]` to remove them, or three new ones to replace them.
+
+### Quiz format
+
+A quiz returns each question with all four answers shuffled together, so an app can show it as multiple choice:
+
+```json
+{
+  "id": "Vq3n7XyZk2...",
+  "question": "Who created Tetris?",
+  "category": "puzzle",
+  "choices": ["Toru Iwatani", "Alexey Pajitnov", "Tomohiro Nishikado", "Shigeru Miyamoto"],
+  "correctAnswer": "Alexey Pajitnov"
+}
+```
+
+- `correctAnswer` is included so the app showing the quiz can check the player's choice. That also means a player who inspects the response can see the answer.
+- **Only questions with 3 wrong answers appear in a quiz.** Questions without them are skipped, but still show up in the normal list.
+- A quiz never repeats a question. If fewer questions qualify than you asked for, you get all of them.
+
+### Other notes
+
 - Categories work exactly like facts: stored in lowercase, matched ignoring case.
-- Limits: a question is at most 500 characters, an answer at most 200, a category at most 50.
-- A quiz never repeats a question. If the database has fewer questions than you asked for, you get all of them.
-- A quiz counts matching questions and then reads a few at random positions, so it reads a handful of documents per call.
-- Wrong answers (for multiple choice) are not part of the API yet.
-- Try it out with `scripts/seed-questions.ps1` (or `scripts/seed-questions.sh`), then `Invoke-RestMethod http://localhost:8080/trivia/questions/quiz`.
+- Lists return at most 1000 items and need no special Firestore index.
+- Limits: a question is at most 500 characters, each answer at most 200, a category at most 50.
+- If Firestore ever reports that a query "requires an index", the error message contains a link that creates it with one click.
+
+### Adding wrong answers to existing questions
+
+1. Look at your questions: `Invoke-RestMethod http://localhost:8080/trivia/questions | ConvertTo-Json`
+2. Write (or have an assistant draft, and then review) a JSON file like this, using each question's `id`:
+   ```json
+   [
+     { "id": "abc123", "wrongAnswers": ["First wrong", "Second wrong", "Third wrong"] }
+   ]
+   ```
+3. Apply it: `powershell -ExecutionPolicy Bypass -File scripts\apply-wrong-answers.ps1 -File my-wrong-answers.json`
+
+The script prints `OK` or `FAIL` (with the reason) for each question. Good wrong answers are believable and in the same category as the correct one (other game designers, other years close by, other characters from the same series).
+
+Sample data: `scripts/seed-questions.ps1` (or `scripts/seed-questions.sh`) adds six multiple-choice questions.
 
 ## Tests
 
@@ -179,6 +225,7 @@ src/main/java/com/example/videogametriviaapi/
   FirebaseProperties.java              reads the environment variables
   Fact.java, FactRequest.java          the fact data shapes
   Question.java, QuestionRequest.java  the question data shapes
+  QuizQuestion.java                    a question with shuffled choices, for quizzes
 src/test/java/...                      endpoint tests + emulator database tests
 firestore.rules, firebase.json         Firebase settings (rules lock out direct access)
 ```

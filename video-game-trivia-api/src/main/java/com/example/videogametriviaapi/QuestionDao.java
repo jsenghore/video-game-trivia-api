@@ -28,7 +28,8 @@ import org.springframework.stereotype.Component;
 /**
  * All database logic for trivia questions. Each question is one document in the
  * "triviaQuestions" collection:
- * { question: string, correctAnswer: string, category: string (lowercase), creationDate: timestamp }.
+ * { question, correctAnswer, wrongAnswers: [3 strings, or empty], category (lowercase),
+ *   multipleChoice: true when there are 3 wrong answers, creationDate: timestamp }.
  * The document ID is the question's ID.
  */
 @Component
@@ -55,17 +56,20 @@ public class QuestionDao {
         String text = request.question().strip();
         String answer = request.correctAnswer().strip();
         String category = normalize(request.category());
+        List<String> wrong = request.cleanedWrongAnswers() == null ? List.of() : request.cleanedWrongAnswers();
         // Firestore stores timestamps to the microsecond, so round here to match.
         Instant now = Instant.now().truncatedTo(ChronoUnit.MICROS);
 
         Map<String, Object> data = new HashMap<>();
         data.put("question", text);
         data.put("correctAnswer", answer);
+        data.put("wrongAnswers", wrong);
+        data.put("multipleChoice", isMultipleChoice(wrong));
         data.put("category", category);
         data.put("creationDate", Timestamp.ofTimeSecondsAndNanos(now.getEpochSecond(), now.getNano()));
         await(ref.set(data));
 
-        return new Question(ref.getId(), text, answer, category, now);
+        return new Question(ref.getId(), text, answer, wrong, category, now);
     }
 
     /** All questions, newest first (at most {@value #MAX_LIST_SIZE}). */
@@ -95,7 +99,10 @@ public class QuestionDao {
         });
     }
 
-    /** Changes the question, answer and category. The creation date stays as it was. */
+    /**
+     * Changes the question, answer and category. The creation date stays as it was.
+     * If the request leaves out wrongAnswers, the existing ones are kept.
+     */
     public Optional<Question> update(String id, QuestionRequest request) {
         return reference(id).flatMap(ref -> {
             DocumentSnapshot existing = await(ref.get());
@@ -105,8 +112,17 @@ public class QuestionDao {
             String text = request.question().strip();
             String answer = request.correctAnswer().strip();
             String category = normalize(request.category());
-            await(ref.update("question", text, "correctAnswer", answer, "category", category));
-            return Optional.of(new Question(id, text, answer, category,
+            List<String> wrong = request.cleanedWrongAnswers() != null
+                    ? request.cleanedWrongAnswers()
+                    : toStringList(existing.get("wrongAnswers"));
+
+            await(ref.update(
+                    "question", text,
+                    "correctAnswer", answer,
+                    "wrongAnswers", wrong,
+                    "multipleChoice", isMultipleChoice(wrong),
+                    "category", category));
+            return Optional.of(new Question(id, text, answer, wrong, category,
                     toInstant(existing.getTimestamp("creationDate"))));
         });
     }
@@ -122,13 +138,20 @@ public class QuestionDao {
         }).orElse(false);
     }
 
-    /** Up to {@code count} different random questions (fewer if the database has fewer). */
+    /**
+     * Up to {@code count} different random multiple-choice questions (fewer if the database has
+     * fewer). Questions without wrong answers are not included.
+     */
     public List<Question> randomQuiz(int count) {
-        return pickRandom(questions, count);
+        return pickRandom(quizPool(), count);
     }
 
     public List<Question> randomQuiz(String category, int count) {
-        return pickRandom(questions.whereEqualTo("category", normalize(category)), count);
+        return pickRandom(quizPool().whereEqualTo("category", normalize(category)), count);
+    }
+
+    private Query quizPool() {
+        return questions.whereEqualTo("multipleChoice", true);
     }
 
     /**
@@ -168,13 +191,26 @@ public class QuestionDao {
         }
     }
 
+    private static boolean isMultipleChoice(List<String> wrongAnswers) {
+        return wrongAnswers.size() == QuestionRequest.WRONG_ANSWER_COUNT;
+    }
+
     private static String normalize(String category) {
         return category.strip().toLowerCase(Locale.ROOT);
     }
 
     private static Question toQuestion(DocumentSnapshot doc) {
         return new Question(doc.getId(), doc.getString("question"), doc.getString("correctAnswer"),
-                doc.getString("category"), toInstant(doc.getTimestamp("creationDate")));
+                toStringList(doc.get("wrongAnswers")), doc.getString("category"),
+                toInstant(doc.getTimestamp("creationDate")));
+    }
+
+    /** Questions saved before wrong answers existed have no such field; that reads as an empty list. */
+    private static List<String> toStringList(Object value) {
+        if (value instanceof List<?> list) {
+            return list.stream().filter(String.class::isInstance).map(String.class::cast).toList();
+        }
+        return List.of();
     }
 
     private static Instant toInstant(Timestamp timestamp) {

@@ -36,16 +36,20 @@ public class QuestionController {
         return category == null || category.isBlank() ? dao.list() : dao.list(category);
     }
 
-    /** A quiz of random questions. Optional ?count=N (default 5, at most 20). Empty list if there are none. */
+    /**
+     * A multiple-choice quiz of random questions, with the choices shuffled. Optional ?count=N
+     * (default 5, at most 20). Only questions that have wrong answers are used.
+     * Empty list if there are none.
+     */
     @GetMapping("/quiz")
-    public List<Question> quiz(@RequestParam(defaultValue = "5") int count) {
-        return dao.randomQuiz(limit(count));
+    public List<QuizQuestion> quiz(@RequestParam(defaultValue = "5") int count) {
+        return dao.randomQuiz(limit(count)).stream().map(QuizQuestion::from).toList();
     }
 
     @GetMapping("/quiz/{category}")
-    public List<Question> quizInCategory(@PathVariable String category,
-                                         @RequestParam(defaultValue = "5") int count) {
-        return dao.randomQuiz(category, limit(count));
+    public List<QuizQuestion> quizInCategory(@PathVariable String category,
+                                             @RequestParam(defaultValue = "5") int count) {
+        return dao.randomQuiz(category, limit(count)).stream().map(QuizQuestion::from).toList();
     }
 
     @GetMapping("/{id}")
@@ -55,6 +59,7 @@ public class QuestionController {
 
     @PostMapping
     public ResponseEntity<Question> add(@Valid @RequestBody QuestionRequest request) {
+        checkWrongAnswers(request);
         Question created = dao.add(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
@@ -63,6 +68,7 @@ public class QuestionController {
 
     @PutMapping("/{id}")
     public Question update(@PathVariable String id, @Valid @RequestBody QuestionRequest request) {
+        checkWrongAnswers(request);
         return dao.update(id, request).orElseThrow(() -> notFound("Question not found: " + id));
     }
 
@@ -71,6 +77,13 @@ public class QuestionController {
     public void delete(@PathVariable String id) {
         if (!dao.delete(id)) {
             throw notFound("Question not found: " + id);
+        }
+    }
+
+    private static void checkWrongAnswers(QuestionRequest request) {
+        String problem = request.wrongAnswersProblem();
+        if (problem != null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, problem);
         }
     }
 

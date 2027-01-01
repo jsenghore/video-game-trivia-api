@@ -3,7 +3,7 @@
 A small REST API for storing video game trivia facts in Google Firebase's Cloud Firestore.
 Built with Java 25, Spring Boot 4 and the Firestore client library.
 
-**Status: Milestone 1 (facts).** Trivia questions and the weekly auto-posting come later.
+**Status: Milestones 1 and 2 (facts and questions).** The weekly auto-posting and wrong answers for questions come later.
 
 ## What you need
 
@@ -70,7 +70,33 @@ Notes:
 - IDs are strings (`"Vq3n..."`) instead of numbers.
 - POST now returns the created fact (with its ID) and status 201, instead of an empty 200.
 - Missing IDs return 404 instead of silently succeeding, and empty results return 404 instead of a server error.
-- New: `GET /trivia/facts/{id}`.
+- New: `GET /trivia/facts/{id}` and `GET /trivia/questions/{id}`.
+- Questions: `PUT` now also updates the category, and the quiz accepts an optional `?count=`.
+
+## Questions API
+
+Base path: `/trivia/questions`. A question looks like this:
+
+```json
+{ "id": "Vq3n7XyZk2...", "question": "Who created Tetris?", "correctAnswer": "Alexey Pajitnov", "category": "puzzle", "creationDate": "2026-01-01T12:00:00Z" }
+```
+
+| Method & path | What it does | Success | Errors |
+|---|---|---|---|
+| `GET /trivia/questions/quiz` | A quiz of random, different questions. Optional `?count=N` (default 5, at most 20) | 200 + list of questions (an empty list if there are none) | 400 if `count` isn't a number |
+| `GET /trivia/questions/quiz/{category}` | The same, limited to one category | 200 + list | 400 |
+| `GET /trivia/questions/{id}` | One question by ID | 200 + question | 404 |
+| `POST /trivia/questions` | Add a question. Body: `{"question": "...", "correctAnswer": "...", "category": "..."}` | 201 + new question (ID included) and a `Location` header | 400 if a field is blank or too long |
+| `PUT /trivia/questions/{id}` | Change a question's text, answer and category (same body as POST) | 200 + updated question | 400, 404 |
+| `DELETE /trivia/questions/{id}` | Delete a question | 204 | 404 |
+
+Notes:
+- Categories work exactly like facts: stored in lowercase, matched ignoring case.
+- Limits: a question is at most 500 characters, an answer at most 200, a category at most 50.
+- A quiz never repeats a question. If the database has fewer questions than you asked for, you get all of them.
+- A quiz counts matching questions and then reads a few at random positions, so it reads a handful of documents per call.
+- Wrong answers (for multiple choice) are not part of the API yet.
+- Try it out with `scripts/seed-questions.ps1` (or `scripts/seed-questions.sh`), then `Invoke-RestMethod http://localhost:8080/trivia/questions/quiz`.
 
 ## Tests
 
@@ -142,11 +168,14 @@ docker run -p 8080:8080 -e FIREBASE_PROJECT_ID=... -e FIREBASE_CREDENTIALS_BASE6
 ```
 src/main/java/com/example/videogametriviaapi/
   VideoGameTriviaApiApplication.java   starts the app
-  FactController.java                  the REST endpoints
-  FactDao.java                         all the Firestore logic
+  FactController.java                  the fact endpoints
+  FactDao.java                         all the Firestore logic for facts
+  QuestionController.java              the question endpoints
+  QuestionDao.java                     all the Firestore logic for questions
   FirestoreConfig.java                 connects to Firestore
   FirebaseProperties.java              reads the environment variables
-  Fact.java, FactRequest.java          the two data shapes
+  Fact.java, FactRequest.java          the fact data shapes
+  Question.java, QuestionRequest.java  the question data shapes
 src/test/java/...                      endpoint tests + emulator database tests
 firestore.rules, firebase.json         Firebase settings (rules lock out direct access)
 ```

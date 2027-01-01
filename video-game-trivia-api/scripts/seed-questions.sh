@@ -4,11 +4,13 @@
 # Running it again adds the same questions a second time.
 set -euo pipefail
 BASE="${1:-http://localhost:8080}"
+: "${API_KEY:?Set the API key first: export API_KEY=your-secret-key}"
 
 # add "question" "correct answer" "category" "wrong 1" "wrong 2" "wrong 3"
 add() {
   curl -sS -X POST "$BASE/trivia/questions" \
     -H 'Content-Type: application/json' \
+    -H "X-API-Key: $API_KEY" \
     -d "{\"question\": \"$1\", \"correctAnswer\": \"$2\", \"category\": \"$3\", \"wrongAnswers\": [\"$4\", \"$5\", \"$6\"]}"
   echo
 }

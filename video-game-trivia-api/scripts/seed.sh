@@ -3,10 +3,12 @@
 # Usage: scripts/seed.sh [base-url]      (default: http://localhost:8080)
 set -euo pipefail
 BASE="${1:-http://localhost:8080}"
+: "${API_KEY:?Set the API key first: export API_KEY=your-secret-key}"
 
 add() {
   curl -sS -X POST "$BASE/trivia/facts" \
     -H 'Content-Type: application/json' \
+    -H "X-API-Key: $API_KEY" \
     -d "{\"fact\": \"$1\", \"category\": \"$2\"}"
   echo
 }

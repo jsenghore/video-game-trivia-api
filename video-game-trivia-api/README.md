@@ -3,7 +3,7 @@
 A small REST API for storing video game trivia facts in Google Firebase's Cloud Firestore.
 Built with Java 25, Spring Boot 4 and the Firestore client library.
 
-**Status: facts, questions and multiple-choice quizzes.** A simple API key and the weekly auto-posting come later.
+**Status: facts, questions, multiple-choice quizzes and an API key that protects changes.** The weekly auto-posting comes later.
 
 ## What you need
 
@@ -20,12 +20,13 @@ Built with Java 25, Spring Boot 4 and the Firestore client library.
 
 ## Run it locally (against your real Firestore)
 
-Set three things in the terminal you run the app from, then start it.
+Set these in the terminal you run the app from, then start it.
 
 macOS / Linux:
 ```bash
 export GOOGLE_APPLICATION_CREDENTIALS="$HOME/secrets/my-key.json"
 export FIREBASE_PROJECT_ID="your-project-id"
+export API_KEY="a-long-random-secret"      # see "The API key" below
 ./gradlew bootRun
 ```
 
@@ -33,10 +34,11 @@ Windows PowerShell:
 ```powershell
 $env:GOOGLE_APPLICATION_CREDENTIALS = "C:\Users\you\secrets\my-key.json"
 $env:FIREBASE_PROJECT_ID = "your-project-id"
+$env:API_KEY = "a-long-random-secret"      # see "The API key" below
 .\gradlew.bat bootRun
 ```
 
-The API is now at `http://localhost:8080`. Load a few sample facts with `scripts/seed.sh` (or `scripts\seed.ps1` on Windows), then try:
+The API is now at `http://localhost:8080`. In a second terminal, set the **same** `API_KEY` there, load a few sample facts with `scripts/seed.sh` (or `scripts\seed.ps1` on Windows), then try:
 
 ```bash
 curl http://localhost:8080/trivia/facts/random
@@ -75,6 +77,22 @@ Notes:
 - New: `GET /trivia/facts/{id}`, `GET /trivia/questions/{id}`, and list endpoints `GET /trivia/facts` and `GET /trivia/questions` (with optional `?category=`).
 - Questions: `PUT` now also updates the category, and the quiz accepts an optional `?count=`.
 - Questions can have 3 wrong answers, and the quiz returns them shuffled with the correct answer as `choices`.
+
+## The API key
+
+Anyone can **read** (every `GET`). To **add, change or delete** anything (every `POST`, `PUT` and `DELETE`, for facts and questions), a request must include your secret key in a header named `X-API-Key`. Without the right key it gets `401 Unauthorized` and nothing changes.
+
+- **You choose the key.** Make it long and random. In PowerShell:
+  ```powershell
+  $bytes = New-Object byte[] 32; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes); -join ($bytes | ForEach-Object { $_.ToString("x2") })
+  ```
+  On macOS/Linux: `openssl rand -hex 32`.
+- **It lives in the `API_KEY` environment variable**, never in the code or on GitHub. Keep a copy in your password manager.
+- **If `API_KEY` isn't set, all changes are refused** (reads still work), so forgetting it can't leave the API open. The app also prints a warning at startup.
+- **In Advanced REST Client**, add a header: name `X-API-Key`, value your key, on every POST/PUT/DELETE.
+- **In PowerShell:** `Invoke-RestMethod -Method Post -Uri ... -Headers @{ "X-API-Key" = $env:API_KEY } -ContentType "application/json" -Body '...'`
+- The seed scripts and `apply-wrong-answers.ps1` read the key from `API_KEY` in your terminal.
+- To change the key, set a new value and restart the app. The old one stops working immediately.
 
 ## Questions API
 
@@ -180,6 +198,7 @@ The app reads everything from environment variables:
 | Variable | Meaning |
 |---|---|
 | `FIREBASE_PROJECT_ID` | Your Firebase project ID |
+| `API_KEY` | The secret that protects add, change and delete (required, or all changes are refused) |
 | `FIREBASE_CREDENTIALS_BASE64` | Your service account key file, base64-encoded (for hosts where you can't upload a file) |
 | `PORT` | Set automatically by most hosts; defaults to 8080 |
 
@@ -196,7 +215,7 @@ Paste it into your host's **encrypted / secret** environment variable field, nev
 
 A `Dockerfile` is included, so any host that runs containers works:
 
-- **DigitalOcean App Platform:** create an app from your GitHub repo, let it use the Dockerfile, set HTTP port 8080, and add the two variables above as encrypted values.
+- **DigitalOcean App Platform:** create an app from your GitHub repo, let it use the Dockerfile, set HTTP port 8080, and add the variables above as encrypted values (including `API_KEY`).
 - **Google Cloud Run** (same Google account as Firebase): the service can use its own built-in identity, so you only need `FIREBASE_PROJECT_ID`, with no key at all. Give the Cloud Run service account the "Cloud Datastore User" role.
 
 To test the container locally:
@@ -208,7 +227,8 @@ docker run -p 8080:8080 -e FIREBASE_PROJECT_ID=... -e FIREBASE_CREDENTIALS_BASE6
 
 ## Known limits (worth knowing before you put this online)
 
-- **Anyone who finds the URL can add, change and delete facts.** There is no login yet. Before publishing the URL anywhere, add a simple API key on the POST/PUT/DELETE endpoints (a good early task).
+- **The API key is one shared secret.** It protects changes, but anyone who has it can do everything, and the quiz responses include the correct answers. Use HTTPS when it's deployed (most hosts provide it), because a key sent over plain `http://` across the internet can be read by others.
+- **Reads are public**, including every fact and question with its answer.
 - **Random selection counts matching facts, then skips a random number of them.** It is simple and needs no special setup, but each call reads up to N documents. That is fine for hundreds or a few thousand facts; at much larger sizes it should be switched to a different approach.
 - Facts added by hand in the Firebase console work too, as long as they have the text fields `fact` and `category` (lowercase) and a timestamp `creationDate`.
 
@@ -222,6 +242,7 @@ src/main/java/com/example/videogametriviaapi/
   QuestionController.java              the question endpoints
   QuestionDao.java                     all the Firestore logic for questions
   FirestoreConfig.java                 connects to Firestore
+  ApiKeyFilter.java, ApiKeyProperties.java   the API key check for add/change/delete
   FirebaseProperties.java              reads the environment variables
   Fact.java, FactRequest.java          the fact data shapes
   Question.java, QuestionRequest.java  the question data shapes
